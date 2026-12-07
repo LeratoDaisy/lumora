@@ -31,7 +31,7 @@ export default function ForgotPasswordScreen() {
     submissionInProgress.current = true;
     setIsSending(true);
     try {
-      const redirectTo = Linking.createURL('reset-password');
+      // Web must return to the deployed Lumora site; native uses the Lumora deep link.\n      const redirectTo =\n        typeof window !== 'undefined' && window.location?.origin\n          ? \`${window.location.origin}/reset-password\`\n          : Linking.createURL('reset-password');
       await sendPasswordReset(trimmedEmail, redirectTo);
       setIsSent(true);
     } catch (resetError) {
