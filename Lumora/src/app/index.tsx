@@ -17,8 +17,7 @@ export default function WelcomeScreen() {
 
   useEffect(() => {
     if (!authLoading && profileLoaded && session) {
-      const completedForUser = profile.userId === session.user.id && profile.completed;
-      router.replace(completedForUser ? '/home' : '/personal-details');
+      router.replace(profile.completed ? '/home' : '/personal-details');
     }
   }, [authLoading, profileLoaded, profile.completed, session]);
 
