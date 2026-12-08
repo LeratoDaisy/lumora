@@ -10,7 +10,7 @@ import { useOnboarding } from '@/contexts/onboarding-context';
 
 export default function MoreScreen() {
   const styles = useThemedStyles(baseStyles);
-  const { profile, clearProfile } = useOnboarding();
+  const { profile } = useOnboarding();
   const { signOut: signOutAuth } = useAuth();
   const { appearance } = useAppearance();
   const [error, setError] = useState('');
@@ -33,12 +33,11 @@ export default function MoreScreen() {
     setError('');
     try {
       await signOutAuth();
-      await clearProfile();
       router.replace('/');
-    } catch (clearError) {
+    } catch (signOutError) {
       setError(
-        clearError instanceof Error
-          ? `We couldn't sign you out. ${clearError.message}`
+        signOutError instanceof Error
+          ? `We couldn't sign you out. ${signOutError.message}`
           : "We couldn't sign you out. Please try again.",
       );
     }
