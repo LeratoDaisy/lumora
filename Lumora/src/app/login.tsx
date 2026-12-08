@@ -41,8 +41,9 @@ export default function LoginScreen() {
     setSubmitting(true);
     try {
       const { user } = await signIn(trimmedEmail, password);
+      const completedForUser = profile.userId === user.id && profile.completed;
       await saveProfile({ userId: user.id });
-      router.replace(profile.completed ? '/home' : '/personal-details');
+      router.replace(completedForUser ? '/home' : '/personal-details');
     } catch (signInError) {
       setError(
         signInError instanceof Error
