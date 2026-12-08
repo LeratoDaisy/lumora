@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton, Card, Heading, Page, SectionLabel } from '@/components/lumora-ui';
 import { Fonts } from '@/constants/theme';
@@ -14,23 +14,13 @@ export default function MoreScreen() {
   const { signOut: signOutAuth } = useAuth();
   const { appearance } = useAppearance();
   const [error, setError] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
   const displayName = profile.preferredName || profile.firstName || 'Your profile';
 
-  function confirmSignOut() {
-    Alert.alert('Sign out?', 'Your saved memories and check-ins will stay on this device.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign out',
-        style: 'destructive',
-        onPress: () => {
-          void signOut();
-        },
-      },
-    ]);
-  }
-
   async function signOut() {
+    if (signingOut) return;
     setError('');
+    setSigningOut(true);
     try {
       await signOutAuth();
       router.replace('/');
@@ -40,9 +30,10 @@ export default function MoreScreen() {
           ? `We couldn't sign you out. ${signOutError.message}`
           : "We couldn't sign you out. Please try again.",
       );
+    } finally {
+      setSigningOut(false);
     }
   }
-
   return (
     <Page>
       <Heading title="More" description="Your profile, privacy, and app settings." />
@@ -98,8 +89,8 @@ export default function MoreScreen() {
       <View style={styles.section}>
         <SectionLabel>ACCOUNT</SectionLabel>
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        <ActionButton secondary onPress={confirmSignOut}>
-          Sign out
+        <ActionButton secondary onPress={() => void signOut()} disabled={signingOut}>
+          {signingOut ? 'Signing out…' : 'Sign out'}
         </ActionButton>
       </View>
     </Page>
