@@ -145,20 +145,27 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
         .maybeSingle();
       if (spaceError) throw spaceError;
       spaceName = space?.name ?? '';
-    } else if (role === 'Patient' && local.spaceName.trim()) {
-      // Older completed patient accounts may have a local Space name but no
-      // membership row yet. Recreate the server Space once, then use it for
-      // all future restores.
+    } else if (role === 'Patient') {
+      // Server state is authoritative for completed accounts. Older accounts
+      // may have a profile but no Space because Space persistence was added
+      // later. Repair that state deterministically instead of sending the user
+      // back into onboarding on every app refresh.
+      const fallbackSpaceName =
+        local.spaceName.trim() ||
+        (preferredName.trim() ? preferredName.trim() + "'s Lumora Space" : '') ||
+        (firstName.trim() ? firstName.trim() + "'s Lumora Space" : '') ||
+        'My Lumora Space';
+
       const { data: createdSpace, error: createSpaceError } = await client.rpc(
         'create_lumora_space',
-        { space_name: local.spaceName.trim() },
+        { space_name: fallbackSpaceName },
       );
       if (createSpaceError) throw createSpaceError;
       spaceId = createdSpace?.id ?? null;
-      spaceName = createdSpace?.name ?? local.spaceName.trim();
+      spaceName = createdSpace?.name ?? fallbackSpaceName;
     }
 
-    if (firstName && !data.first_name) {
+    if (firstName && (!data.first_name || !data.preferred_name)) {
       const { error: profileRepairError } = await client
         .from('profiles')
         .upsert(
