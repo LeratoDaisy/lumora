@@ -10,6 +10,12 @@ import {
 } from 'react';
 
 import { useAuth } from '@/contexts/auth-context';
+import {
+  getMemoryPhotoUrl,
+  isStoragePath,
+  removeMemoryPhotos,
+  uploadMemoryPhoto,
+} from '@/lib/memory-storage';
 import { getCurrentSpaceId, getCurrentUserId, requireSupabase } from '@/lib/supabase';
 
 export type MemoryVisibility = 'private' | 'shared';
@@ -20,6 +26,7 @@ export type Memory = {
   title: string;
   caption: string;
   imageUri: string | null;
+  imagePath: string | null;
   occasion: string;
   date: string;
   location: string;
@@ -28,7 +35,10 @@ export type Memory = {
   updatedAt: string;
 };
 
-export type MemoryInput = Omit<Memory, 'id' | 'creatorId' | 'createdAt' | 'updatedAt'>;
+export type MemoryInput = Omit<Memory, 'id' | 'creatorId' | 'createdAt' | 'updatedAt' | 'imagePath'> & {
+  imageUploadUri?: string | null;
+  imageMimeType?: string | null;
+};
 
 type MemoryContextValue = {
   memories: Memory[];
@@ -41,13 +51,15 @@ type MemoryContextValue = {
 
 const MemoryContext = createContext<MemoryContextValue | null>(null);
 
-function mapMemory(row: any): Memory {
+async function mapMemory(row: any): Promise<Memory> {
+  const imagePath = row.image_url ?? null;
   return {
     id: row.id,
     creatorId: row.creator_id,
     title: row.title,
     caption: row.caption ?? '',
-    imageUri: row.image_url ?? null,
+    imageUri: await getMemoryPhotoUrl(imagePath),
+    imagePath,
     occasion: row.occasion ?? '',
     date: row.memory_date ?? '',
     location: row.location ?? '',
@@ -80,7 +92,7 @@ export function MemoryProvider({ children }: PropsWithChildren) {
         .order('memory_date', { ascending: false })
         .order('created_at', { ascending: false });
       if (error) throw error;
-      const mapped = (data ?? []).map(mapMemory);
+      const mapped = await Promise.all((data ?? []).map(mapMemory));
       memoriesRef.current = mapped;
       setMemories(mapped);
       setLoadError(null);
@@ -100,6 +112,7 @@ export function MemoryProvider({ children }: PropsWithChildren) {
     const userId = await getCurrentUserId();
     const spaceId = await getCurrentSpaceId();
     if (!spaceId) throw new Error('You need to belong to a Lumora Space before creating memories.');
+
     const { data, error } = await requireSupabase()
       .from('memories')
       .insert({
@@ -107,7 +120,7 @@ export function MemoryProvider({ children }: PropsWithChildren) {
         creator_id: userId,
         title: input.title,
         caption: input.caption,
-        image_url: input.imageUri,
+        image_url: null,
         occasion: input.occasion,
         memory_date: input.date || null,
         location: input.location,
@@ -115,45 +128,116 @@ export function MemoryProvider({ children }: PropsWithChildren) {
       })
       .select('*')
       .single();
+
     if (error) throw error;
-    const memory = mapMemory(data);
-    const next = [memory, ...memoriesRef.current];
-    memoriesRef.current = next;
-    setMemories(next);
-    return memory;
+
+    let imagePath: string | null = null;
+    try {
+      if (input.imageUploadUri) {
+        imagePath = `${spaceId}/${userId}/${data.id}`;
+        await uploadMemoryPhoto({
+          path: imagePath,
+          localUri: input.imageUploadUri,
+          contentType: input.imageMimeType ?? 'image/jpeg',
+        });
+
+        const { error: imageUpdateError } = await requireSupabase()
+          .from('memories')
+          .update({ image_url: imagePath })
+          .eq('id', data.id)
+          .eq('creator_id', userId);
+
+        if (imageUpdateError) throw imageUpdateError;
+        data.image_url = imagePath;
+      }
+
+      const memory = await mapMemory(data);
+      const next = [memory, ...memoriesRef.current];
+      memoriesRef.current = next;
+      setMemories(next);
+      return memory;
+    } catch (error) {
+      if (imagePath) {
+        try {
+          await removeMemoryPhotos([imagePath]);
+        } catch {
+          // The database row is still removed below; a failed cleanup is non-fatal.
+        }
+      }
+      await requireSupabase().from('memories').delete().eq('id', data.id).eq('creator_id', userId);
+      throw error;
+    }
   }, [isLoaded]);
 
   const updateMemory = useCallback(async (id: string, input: MemoryInput) => {
     const userId = await getCurrentUserId();
-    const { data, error } = await requireSupabase()
-      .from('memories')
-      .update({
-        title: input.title,
-        caption: input.caption,
-        image_url: input.imageUri,
-        occasion: input.occasion,
-        memory_date: input.date || null,
-        location: input.location,
-        visibility: input.visibility,
-      })
-      .eq('id', id)
-      .eq('creator_id', userId)
-      .select('*')
-      .single();
-    if (error || !data) throw new Error(error?.message ?? "You can't edit this memory.");
-    const updated = mapMemory(data);
-    const next = memoriesRef.current.map((memory) => (memory.id === id ? updated : memory));
-    memoriesRef.current = next;
-    setMemories(next);
+    const existing = memoriesRef.current.find((memory) => memory.id === id);
+    if (!existing) throw new Error("You can't edit this memory.");
+
+    let imagePath = existing.imagePath;
+    let uploadedNewPath: string | null = null;
+
+    try {
+      if (input.imageUploadUri) {
+        imagePath = existing.imagePath ?? `${await getCurrentSpaceId()}/${userId}/${id}`;
+        await uploadMemoryPhoto({
+          path: imagePath,
+          localUri: input.imageUploadUri,
+          contentType: input.imageMimeType ?? 'image/jpeg',
+          upsert: Boolean(existing.imagePath),
+        });
+        uploadedNewPath = imagePath;
+      }
+
+      const { data, error } = await requireSupabase()
+        .from('memories')
+        .update({
+          title: input.title,
+          caption: input.caption,
+          image_url: imagePath,
+          occasion: input.occasion,
+          memory_date: input.date || null,
+          location: input.location,
+          visibility: input.visibility,
+        })
+        .eq('id', id)
+        .eq('creator_id', userId)
+        .select('*')
+        .single();
+
+      if (error || !data) throw new Error(error?.message ?? "You can't edit this memory.");
+
+      const updated = await mapMemory(data);
+      const next = memoriesRef.current.map((memory) => (memory.id === id ? updated : memory));
+      memoriesRef.current = next;
+      setMemories(next);
+    } catch (error) {
+      if (uploadedNewPath && !existing.imagePath) {
+        try {
+          await removeMemoryPhotos([uploadedNewPath]);
+        } catch {
+          // Keep the original error for the user.
+        }
+      }
+      throw error;
+    }
   }, []);
 
   const deleteMemory = useCallback(async (id: string) => {
     const userId = await getCurrentUserId();
+    const existing = memoriesRef.current.find((memory) => memory.id === id);
+    if (!existing) throw new Error("You can't delete this memory.");
+
+    if (existing.imagePath && isStoragePath(existing.imagePath)) {
+      await removeMemoryPhotos([existing.imagePath]);
+    }
+
     const { error } = await requireSupabase()
       .from('memories')
       .delete()
       .eq('id', id)
       .eq('creator_id', userId);
+
     if (error) throw error;
     const next = memoriesRef.current.filter((memory) => memory.id !== id);
     memoriesRef.current = next;
