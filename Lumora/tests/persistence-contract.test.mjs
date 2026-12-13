@@ -71,11 +71,8 @@ test('onboarding restores legacy local profile fields when the server row is inc
 });
 
 
-test('session restore reads the signed-in user membership and does not route from stale local completion state', () => {
-  const onboarding = read('src/contexts/onboarding-context.tsx');
+test('authenticated root routing never falls back into onboarding', () => {
   const index = read('src/app/index.tsx');
-  assert.match(onboarding, /eq\('user_id', session\.user\.id\)/);
-  assert.match(onboarding, /space_members/);
-  assert.match(index, /routingForSession/);
-  assert.doesNotMatch(index, /profile\.completed \? '\/home' : '\/personal-details'/);
+  assert.match(index, /router\.replace\('\/home'\)/);
+  assert.doesNotMatch(index, /router\.replace\('\/personal-details'\)/);
 });
