@@ -65,6 +65,9 @@ test('onboarding restores legacy local profile fields when the server row is inc
   const source = read('src/contexts/onboarding-context.tsx');
   assert.match(source, /const local = profileRef\.current/);
   assert.match(source, /const firstName = data\.first_name \?\? local\.firstName/);
-  assert.match(source, /role === 'Patient' && local\.spaceName\.trim\(\)/);
+  assert.match(source, /role === 'Patient'/);
+  assert.match(source, /fallbackSpaceName/);
   assert.match(source, /create_lumora_space/);
+  assert.match(source, /preferredName\.trim\(\) \?/);
+  assert.match(read('src/app/index.tsx'), /session\?\.user\.id/);
 });
