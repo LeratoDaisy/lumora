@@ -1,5 +1,5 @@
 import { Link, router } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton, Brand, Card, Page } from '@/components/lumora-ui';
@@ -12,18 +12,48 @@ const tagline = 'Through every moment, keep the light.';
 
 export default function WelcomeScreen() {
   const styles = useThemedStyles(baseStyles);
-  const { profile, isLoaded: profileLoaded, loadError, refreshProfile } = useOnboarding();
+  const { isLoaded: profileLoaded, loadError, refreshProfile } = useOnboarding();
   const { session, isLoading: authLoading, error: authError } = useAuth();
 
+  const routingForSession = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!authLoading && profileLoaded && session) {
-      void refreshProfile().then((nextProfile) => {
-        router.replace(nextProfile.completed ? '/home' : '/personal-details');
-      }).catch(() => {
-        router.replace(profile.completed ? '/home' : '/personal-details');
-      });
+    if (authLoading || !profileLoaded || !session) return;
+    if (routingForSession.current === session.user.id) return;
+
+    routingForSession.current = session.user.id;
+    let cancelled = false;
+
+    async function restoreAndRoute() {
+      try {
+        // The server is the source of truth after a restart. Do not use the
+        // transient React/local-cache "completed" flag as a routing fallback.
+        let nextProfile = await refreshProfile();
+
+        // A native app can briefly wake before Supabase finishes refreshing
+        // its access token. Give the persisted session a couple of chances
+        // before considering onboarding incomplete.
+        for (let attempt = 0; attempt < 2 && !nextProfile.completed; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          nextProfile = await refreshProfile();
+        }
+
+        if (!cancelled) {
+          router.replace(nextProfile.completed ? '/home' : '/personal-details');
+        }
+      } catch (error) {
+        if (!cancelled) {
+          routingForSession.current = null;
+          console.error('Lumora session restore failed:', error);
+        }
+      }
     }
-  }, [authLoading, profileLoaded, profile.completed, refreshProfile, session]);
+
+    void restoreAndRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, profileLoaded, refreshProfile, session]);
 
   return (
     <Page>
