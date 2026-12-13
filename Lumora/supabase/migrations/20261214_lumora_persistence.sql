@@ -95,3 +95,16 @@ create policy memory_photos_delete
 on storage.objects
 for delete to authenticated
 using (bucket_id = 'memory-photos' and owner_id = (select auth.uid()::text));
+
+
+-- Allow a signed-in user to read their own membership during onboarding/session restore.
+-- This makes native refresh deterministic without broadening access to other spaces.
+drop policy if exists "Members can view space membership" on public.space_members;
+create policy "Members can view space membership"
+on public.space_members
+for select
+to authenticated
+using (
+  user_id = (select auth.uid())
+  or space_id in (select private.user_space_ids())
+);
