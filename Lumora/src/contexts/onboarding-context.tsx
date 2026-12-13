@@ -5,9 +5,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from 'react';
+import { Platform } from 'react-native';
 
 import { useAuth } from '@/contexts/auth-context';
 import { getCurrentSpaceId, requireSupabase } from '@/lib/supabase';
@@ -61,6 +63,30 @@ function createInitialProfile(): OnboardingProfile {
 const INITIAL_PROFILE = createInitialProfile();
 const OnboardingContext = createContext<OnboardingContextValue | null>(null);
 
+async function readStoredProfile() {
+  if (Platform.OS === 'web') {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem(STORAGE_KEY);
+  }
+  return AsyncStorage.getItem(STORAGE_KEY);
+}
+
+async function writeStoredProfile(value: string) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_KEY, value);
+    return;
+  }
+  await AsyncStorage.setItem(STORAGE_KEY, value);
+}
+
+async function removeStoredProfile() {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') window.localStorage.removeItem(STORAGE_KEY);
+    return;
+  }
+  await AsyncStorage.removeItem(STORAGE_KEY);
+}
+
 function isStoredProfile(value: unknown): value is OnboardingProfile {
   if (!value || typeof value !== 'object') return false;
   const profile = value as Record<string, unknown>;
@@ -81,23 +107,37 @@ function isStoredProfile(value: unknown): value is OnboardingProfile {
 export function OnboardingProvider({ children }: PropsWithChildren) {
   const { session } = useAuth();
   const [profile, setProfile] = useState(INITIAL_PROFILE);
+  const profileRef = useRef(profile);
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+
   const refreshProfile = useCallback(async () => {
-    if (!session?.user.id) return profile;
+    if (!session?.user.id) return profileRef.current;
     const client = requireSupabase();
-    const { data, error } = await client.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+    const { data, error } = await client
+      .from('profiles')
+      .select('*')
+      .eq('id', session.user.id)
+      .maybeSingle();
     if (error) throw error;
-    if (!data) return { ...profile, userId: session.user.id };
+    if (!data) return { ...profileRef.current, userId: session.user.id };
 
     let spaceName = '';
     const spaceId = await getCurrentSpaceId();
     if (spaceId) {
-      const { data: space, error: spaceError } = await client.from('lumora_spaces').select('name').eq('id', spaceId).maybeSingle();
+      const { data: space, error: spaceError } = await client
+        .from('lumora_spaces')
+        .select('name')
+        .eq('id', spaceId)
+        .maybeSingle();
       if (spaceError) throw spaceError;
       spaceName = space?.name ?? '';
     }
+
     const next: OnboardingProfile = {
       userId: session.user.id,
       firstName: data.first_name ?? '',
@@ -107,55 +147,85 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
       spaceName,
       completed: Boolean(data.role && data.first_name && spaceName),
     };
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+
+    await writeStoredProfile(JSON.stringify(next));
+    profileRef.current = next;
     setProfile(next);
     return next;
-  }, [profile, session]);
+  }, [session]);
 
   useEffect(() => {
     let active = true;
     async function loadLocalProfile() {
       try {
-        const stored = await AsyncStorage.getItem(STORAGE_KEY);
+        const stored = await readStoredProfile();
         if (stored) {
           const parsed: unknown = JSON.parse(stored);
-          if (!isStoredProfile(parsed)) throw new Error('Saved onboarding details are not in a recognized format.');
-          if (active) setProfile({ ...parsed, userId: typeof parsed.userId === 'string' ? parsed.userId : '' });
+          if (!isStoredProfile(parsed)) {
+            throw new Error('Saved onboarding details are not in a recognized format.');
+          }
+          if (active) {
+            profileRef.current = parsed;
+            setProfile(parsed);
+          }
         }
       } catch (error) {
-        if (active) setLoadError(error instanceof Error ? error.message : "We couldn't restore your saved profile details.");
+        if (active) {
+          setLoadError(
+            error instanceof Error
+              ? error.message
+              : "We couldn't restore your saved profile details.",
+          );
+        }
       } finally {
         if (active) setIsLoaded(true);
       }
     }
     void loadLocalProfile();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const saveProfile = useCallback(async (patch: Partial<OnboardingProfile>) => {
-    if (!isLoaded) throw new Error('Please wait for your saved details to load, then try again.');
-    const nextProfile = { ...profile, ...patch };
-    if (session?.user.id) nextProfile.userId = session.user.id;
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextProfile));
-    setProfile(nextProfile);
+  const saveProfile = useCallback(
+    async (patch: Partial<OnboardingProfile>) => {
+      if (!isLoaded) {
+        throw new Error('Please wait for your saved details to load, then try again.');
+      }
 
-    if (session?.user.id) {
-      const role = nextProfile.role ? ROLE_TO_DB[nextProfile.role] : null;
-      const { error } = await requireSupabase().from('profiles').upsert({
-        id: session.user.id,
-        first_name: nextProfile.firstName.trim() || null,
-        preferred_name: nextProfile.preferredName.trim() || null,
-        role,
-        illness_category: nextProfile.illnessCategory,
-      });
-      if (error) throw error;
-    }
-    setLoadError(null);
-  }, [isLoaded, profile, session]);
+      const nextProfile = { ...profileRef.current, ...patch };
+      if (session?.user.id) nextProfile.userId = session.user.id;
+
+      if (session?.user.id) {
+        const role = nextProfile.role ? ROLE_TO_DB[nextProfile.role] : null;
+        const { error } = await requireSupabase()
+          .from('profiles')
+          .upsert(
+            {
+              id: session.user.id,
+              first_name: nextProfile.firstName.trim() || null,
+              preferred_name: nextProfile.preferredName.trim() || null,
+              role,
+              illness_category: nextProfile.illnessCategory,
+            },
+            { onConflict: 'id' },
+          );
+        if (error) throw error;
+      }
+
+      await writeStoredProfile(JSON.stringify(nextProfile));
+      profileRef.current = nextProfile;
+      setProfile(nextProfile);
+      setLoadError(null);
+    },
+    [isLoaded, session],
+  );
 
   const clearProfile = useCallback(async () => {
-    await AsyncStorage.removeItem(STORAGE_KEY);
-    setProfile(createInitialProfile());
+    await removeStoredProfile();
+    const next = createInitialProfile();
+    profileRef.current = next;
+    setProfile(next);
     setLoadError(null);
   }, []);
 
