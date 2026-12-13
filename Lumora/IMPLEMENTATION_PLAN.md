@@ -40,7 +40,7 @@ Move Lumora's user profile, Lumora Spaces, Lightbook memories, daily check-ins, 
 ### 4. Validation
 - [x] Add automated source/persistence contract tests.
 - [ ] Add a dedicated Supabase integration test environment with seeded users for end-to-end RLS tests.
-- [ ] Add Supabase Storage for cross-device photo uploads. Current memory records persist photo URIs as metadata; uploaded image bytes are not yet a shared Storage feature.
+- [x] Add private Supabase Storage for cross-device memory photo uploads with signed URLs and Storage RLS.
 - [ ] Record and attach the final Loom demonstration link.
 
 ## Security model
@@ -60,6 +60,6 @@ AI assistance was used to inspect the existing application, identify device-only
 
 ## Known limitations
 
-1. Photo binary storage is not yet implemented; memory metadata can reference an image URI, but the URI itself is not a cross-device upload.
+1. Existing memories created before Storage integration may still contain device-local image URIs; newly selected photos are uploaded to private Supabase Storage.
 2. Family-member/caregiver invitation UX is not yet complete; the database supports controlled joining, but the current onboarding screen requires an existing membership for non-patient roles.
 3. Full multi-user RLS integration tests require authenticated test identities and should run against a disposable Supabase environment rather than production data.
