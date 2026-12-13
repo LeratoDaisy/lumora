@@ -12,14 +12,18 @@ const tagline = 'Through every moment, keep the light.';
 
 export default function WelcomeScreen() {
   const styles = useThemedStyles(baseStyles);
-  const { profile, isLoaded: profileLoaded, loadError } = useOnboarding();
+  const { profile, isLoaded: profileLoaded, loadError, refreshProfile } = useOnboarding();
   const { session, isLoading: authLoading, error: authError } = useAuth();
 
   useEffect(() => {
     if (!authLoading && profileLoaded && session) {
-      router.replace(profile.completed ? '/home' : '/personal-details');
+      void refreshProfile().then((nextProfile) => {
+        router.replace(nextProfile.completed ? '/home' : '/personal-details');
+      }).catch(() => {
+        router.replace(profile.completed ? '/home' : '/personal-details');
+      });
     }
-  }, [authLoading, profileLoaded, profile.completed, session]);
+  }, [authLoading, profileLoaded, profile.completed, refreshProfile, session]);
 
   return (
     <Page>
@@ -52,7 +56,7 @@ export default function WelcomeScreen() {
         {authError ? <Text style={styles.signInMessage}>{authError}</Text> : null}
         {loadError ? <Text style={styles.signInMessage}>{loadError}</Text> : null}
         <Text style={styles.localNote}>
-          Account sign-in uses Supabase Auth. Lumora profile and space details are stored on this device for now.
+          Account, profile, and Lumora Space data are persisted through Supabase.
         </Text>
       </Card>
     </Page>
