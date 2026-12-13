@@ -179,12 +179,16 @@ export function MemoryProvider({ children }: PropsWithChildren) {
 
     try {
       if (input.imageUploadUri) {
-        imagePath = existing.imagePath ?? `${await getCurrentSpaceId()}/${userId}/${id}`;
+        const spaceId = await getCurrentSpaceId();
+        if (!spaceId) throw new Error('You need to belong to a Lumora Space before adding a photo.');
+        imagePath = existing.imagePath && isStoragePath(existing.imagePath)
+          ? existing.imagePath
+          : `${spaceId}/${userId}/${id}`;
         await uploadMemoryPhoto({
           path: imagePath,
           localUri: input.imageUploadUri,
           contentType: input.imageMimeType ?? 'image/jpeg',
-          upsert: Boolean(existing.imagePath),
+          upsert: Boolean(existing.imagePath && isStoragePath(existing.imagePath)),
         });
         uploadedNewPath = imagePath;
       }
