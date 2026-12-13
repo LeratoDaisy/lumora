@@ -20,10 +20,16 @@ export default function WelcomeScreen() {
       void refreshProfile().then((nextProfile) => {
         router.replace(nextProfile.completed ? '/home' : '/personal-details');
       }).catch(() => {
+        // Only fall back to the cached profile when Supabase is temporarily
+        // unavailable. Do not re-run routing just because profile state changed.
         router.replace(profile.completed ? '/home' : '/personal-details');
       });
     }
-  }, [authLoading, profileLoaded, profile.completed, refreshProfile, session]);
+    // Session identity is the routing trigger. The refresh itself updates
+    // profile state, so depending on profile.completed here can create a
+    // refresh/routing loop on native.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, profileLoaded, session?.user.id]);
 
   return (
     <Page>
