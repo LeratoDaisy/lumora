@@ -8,7 +8,7 @@ import {
   useState,
   type PropsWithChildren,
 } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { supabase, supabaseConfigurationError } from '@/lib/supabase';
 
@@ -69,34 +69,44 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const client = supabase;
     if (!client) return;
     let active = true;
-    let receivedAuthEvent = false;
+
     const {
       data: { subscription },
     } = client.auth.onAuthStateChange((_event, nextSession) => {
-      receivedAuthEvent = true;
       if (active) {
         setSession(nextSession);
         setIsLoading(false);
       }
     });
-    const appStateSubscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
+
+    // Supabase owns session refresh on web. AppState lifecycle hooks are only
+    // needed on native, where the app can actually move between foreground/background.
+    const appStateSubscription =
+      Platform.OS === 'web'
+        ? null
+        : AppState.addEventListener('change', (state) => {
+            if (state === 'active') {
+              void client.auth.startAutoRefresh();
+            } else {
+              void client.auth.stopAutoRefresh();
+            }
+          });
+
+    if (Platform.OS !== 'web') {
+      if (AppState.currentState === 'active') {
         void client.auth.startAutoRefresh();
       } else {
         void client.auth.stopAutoRefresh();
       }
-    });
-    if (AppState.currentState === 'active') {
-      void client.auth.startAutoRefresh();
-    } else {
-      void client.auth.stopAutoRefresh();
     }
 
+    // Always hydrate from the persisted session. Do not wait for the auth
+    // event callback, because web hydration can race that callback.
     void client.auth.getSession().then(({ data, error: sessionError }) => {
       if (!active) return;
       if (sessionError) {
         setError(friendlyAuthError(sessionError));
-      } else if (!receivedAuthEvent) {
+      } else {
         setSession(data.session);
       }
       setIsLoading(false);
@@ -110,8 +120,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return () => {
       active = false;
       subscription.unsubscribe();
-      appStateSubscription.remove();
-      void client.auth.stopAutoRefresh();
+      appStateSubscription?.remove();
+      if (Platform.OS !== 'web') {
+        void client.auth.stopAutoRefresh();
+      }
     };
   }, []);
 
