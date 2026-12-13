@@ -7,6 +7,7 @@ import { FormField, InlineError, OnboardingStep, StepContinue } from '@/componen
 import { Fonts, LumoraColors } from '@/constants/theme';
 import { useThemedStyles } from '@/contexts/appearance-context';
 import { useOnboarding } from '@/contexts/onboarding-context';
+import { getCurrentSpaceId, requireSupabase } from '@/lib/supabase';
 
 export default function SpaceScreen() {
   const styles = useThemedStyles(baseStyles);
@@ -33,6 +34,18 @@ export default function SpaceScreen() {
     setError('');
     setSaving(true);
     try {
+      if (isPatient) {
+        const { data, error: createError } = await requireSupabase().rpc('create_lumora_space', {
+          space_name: value.trim(),
+        });
+        if (createError) throw createError;
+        if (!data?.id) throw new Error('The Lumora Space could not be created.');
+      } else {
+        const spaceId = await getCurrentSpaceId();
+        if (!spaceId) {
+          throw new Error('A patient must invite you to a Lumora Space before you can continue.');
+        }
+      }
       await saveProfile({
         spaceName: value.trim(),
         completed: true,
@@ -81,7 +94,7 @@ export default function SpaceScreen() {
           </Card>
         ) : null}
         <Text style={styles.notice}>
-          Your space profile is saved on this device. Invitations and shared account access are not connected yet.
+          Your Lumora Space is stored securely in Supabase. Family members and caregivers must be invited by the patient.
         </Text>
         {error ? <InlineError>{error}</InlineError> : null}
         <StepContinue onPress={submit} disabled={saving}>
