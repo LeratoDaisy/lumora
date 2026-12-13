@@ -126,8 +126,17 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
     if (error) throw error;
     if (!data) return { ...profileRef.current, userId: session.user.id };
 
+    // Keep any locally cached onboarding fields that predate Supabase persistence.
+    // This repairs accounts created during the earlier local-only onboarding flow.
+    const local = profileRef.current;
+    const role = ROLE_FROM_DB[data.role] ?? local.role;
+    const firstName = data.first_name ?? local.firstName;
+    const preferredName = data.preferred_name ?? local.preferredName;
+    const illnessCategory =
+      (data.illness_category as IllnessCategory) || local.illnessCategory;
+
     let spaceName = '';
-    const spaceId = await getCurrentSpaceId();
+    let spaceId = await getCurrentSpaceId();
     if (spaceId) {
       const { data: space, error: spaceError } = await client
         .from('lumora_spaces')
@@ -136,16 +145,43 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
         .maybeSingle();
       if (spaceError) throw spaceError;
       spaceName = space?.name ?? '';
+    } else if (role === 'Patient' && local.spaceName.trim()) {
+      // Older completed patient accounts may have a local Space name but no
+      // membership row yet. Recreate the server Space once, then use it for
+      // all future restores.
+      const { data: createdSpace, error: createSpaceError } = await client.rpc(
+        'create_lumora_space',
+        { space_name: local.spaceName.trim() },
+      );
+      if (createSpaceError) throw createSpaceError;
+      spaceId = createdSpace?.id ?? null;
+      spaceName = createdSpace?.name ?? local.spaceName.trim();
+    }
+
+    if (firstName && !data.first_name) {
+      const { error: profileRepairError } = await client
+        .from('profiles')
+        .upsert(
+          {
+            id: session.user.id,
+            first_name: firstName.trim() || null,
+            preferred_name: preferredName.trim() || null,
+            role: role ? ROLE_TO_DB[role] : null,
+            illness_category: illnessCategory,
+          },
+          { onConflict: 'id' },
+        );
+      if (profileRepairError) throw profileRepairError;
     }
 
     const next: OnboardingProfile = {
       userId: session.user.id,
-      firstName: data.first_name ?? '',
-      preferredName: data.preferred_name ?? '',
-      role: ROLE_FROM_DB[data.role] ?? null,
-      illnessCategory: (data.illness_category as IllnessCategory) || 'Prefer not to say',
+      firstName,
+      preferredName,
+      role,
+      illnessCategory,
       spaceName,
-      completed: Boolean(data.role && data.first_name && spaceName),
+      completed: Boolean(role && firstName && spaceName),
     };
 
     await writeStoredProfile(JSON.stringify(next));
