@@ -130,8 +130,12 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
     // This repairs accounts created during the earlier local-only onboarding flow.
     const local = profileRef.current;
     const role = ROLE_FROM_DB[data.role] ?? local.role;
-    const firstName = data.first_name ?? local.firstName;
     const preferredName = data.preferred_name ?? local.preferredName;
+    const firstName =
+      data.first_name ??
+      local.firstName ??
+      data.preferred_name ??
+      local.preferredName;
     const illnessCategory =
       (data.illness_category as IllnessCategory) || local.illnessCategory;
 
