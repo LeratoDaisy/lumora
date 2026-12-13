@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton, EmptyState, Heading, Page } from '@/components/lumora-ui';
 import { MemoryCard } from '@/components/memory-card';
@@ -12,10 +12,17 @@ export default function LightbookScreen() {
   const styles = useThemedStyles(baseStyles);
   const colors = useLumoraColors();
   const { profile } = useOnboarding();
-  const { memories, isLoaded, loadError } = useMemories();
+  const { memories, isLoaded, loadError, deleteMemory } = useMemories();
   const ownMemories = memories
     .filter((memory) => memory.creatorId === profile.userId)
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+
+  function confirmDelete(memoryId: string, title: string) {
+    Alert.alert('Delete this memory?', `“${title}” will be removed from your Lightbook.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete memory', style: 'destructive', onPress: () => void deleteMemory(memoryId) },
+    ]);
+  }
 
   return (
     <Page>
@@ -50,7 +57,9 @@ export default function LightbookScreen() {
           {profile.role === 'Caregiver' ? (
             <Text style={styles.note}>Caregiver access is invited-only. Memory creation is not available for this role.</Text>
           ) : null}
-          {ownMemories.map((memory) => <MemoryCard key={memory.id} memory={memory} />)}
+          {ownMemories.map((memory) => (
+            <MemoryCard key={memory.id} memory={memory} onDelete={() => confirmDelete(memory.id, memory.title)} />
+          ))}
         </View>
       )}
     </Page>
