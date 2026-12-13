@@ -163,7 +163,7 @@ Memories, check-ins, comments, and reactions are persisted in Supabase rather th
 
 The schema and policies are documented in `supabase/migrations/20261214_lumora_persistence.sql`. The live project also contains the hardening migrations that add uniqueness constraints and restrict Space RPC execution to authenticated users.
 
-Photo binary uploads are not yet implemented through Supabase Storage; the current memory record can retain an image URI, but the URI itself is not a cross-device upload.
+Memory photos are stored in a private Supabase Storage bucket with Storage RLS. The app stores the Storage object path with each memory and generates time-limited signed URLs for authorized viewers, so shared memories can display their photos across devices without making the bucket public.
 
 ## Test Login
 
@@ -195,7 +195,7 @@ Persistence contract tests can be run with:
 npm test
 ```
 
-The tests verify that the core persistence contexts use Supabase, authenticated session helpers are present, and restored sessions refresh their server profile before routing.
+The tests verify that the core persistence contexts use Supabase, authenticated session helpers are present, restored sessions refresh their server profile before routing, and memory photos use private Storage with signed URLs and deletion cleanup.
 
 The project also uses Expo's development tooling for validation.
 
