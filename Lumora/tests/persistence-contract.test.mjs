@@ -35,3 +35,27 @@ test('onboarding restores the server profile before session routing', () => {
   assert.match(onboarding, /from\('lumora_spaces'\)/);
   assert.match(index, /refreshProfile\(\)/);
 });
+
+
+test('memory photos use private Supabase Storage with signed URLs', () => {
+  const storage = read('src/lib/memory-storage.ts');
+  const migration = read('supabase/migrations/20261214_lumora_persistence.sql');
+  const createMemory = read('src/app/memory/create.tsx');
+  assert.match(storage, /memory-photos/);
+  assert.match(storage, /createSignedUrl/);
+  assert.match(storage, /\.upload\(/);
+  assert.match(migration, /values \('memory-photos', 'memory-photos', false/);
+  assert.match(migration, /create policy memory_photos_select/);
+  assert.match(migration, /create policy memory_photos_insert/);
+  assert.match(migration, /create policy memory_photos_delete/);
+  assert.match(createMemory, /imageUploadUri/);
+  assert.match(createMemory, /imageMimeType/);
+  assert.doesNotMatch(createMemory, /Sharing is applied in local app state/);
+});
+
+test('memory deletion removes its stored photo before deleting the database row', () => {
+  const source = read('src/contexts/memory-context.tsx');
+  assert.match(source, /removeMemoryPhotos/);
+  assert.match(source, /from\('memories'\)/);
+  assert.match(source, /\.delete\(\)/);
+});
