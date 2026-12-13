@@ -79,7 +79,7 @@ function isStoredProfile(value: unknown): value is OnboardingProfile {
 }
 
 export function OnboardingProvider({ children }: PropsWithChildren) {
-  const { session, isLoading: authLoading } = useAuth();
+  const { session } = useAuth();
   const [profile, setProfile] = useState(INITIAL_PROFILE);
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -131,21 +131,6 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
     void loadLocalProfile();
     return () => { active = false; };
   }, []);
-
-  useEffect(() => {
-    if (authLoading || !session || !isLoaded) return;
-    let active = true;
-    async function loadServerProfile() {
-      try {
-        if (!active) return;
-        await refreshProfile();
-      } catch (error) {
-        if (active) setLoadError(error instanceof Error ? error.message : "We couldn't restore your profile from Supabase.");
-      }
-    }
-    void loadServerProfile();
-    return () => { active = false; };
-  }, [authLoading, isLoaded, session, refreshProfile]);
 
   const saveProfile = useCallback(async (patch: Partial<OnboardingProfile>) => {
     if (!isLoaded) throw new Error('Please wait for your saved details to load, then try again.');
