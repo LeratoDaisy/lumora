@@ -42,3 +42,56 @@ create or replace function public.create_lumora_space(space_name text) returns p
 revoke execute on function public.create_lumora_space(text) from public,anon; grant execute on function public.create_lumora_space(text) to authenticated;
 create or replace function public.join_lumora_space(space_invite_code text, member_role text) returns public.space_members language plpgsql security definer set search_path=public,private as $$ declare target_space public.lumora_spaces; new_member public.space_members; allowed_role text; begin if auth.uid() is null then raise exception 'Authentication required'; end if; allowed_role:=case lower(trim(member_role)) when 'family member' then 'family_member' when 'family_member' then 'family_member' when 'caregiver' then 'caregiver' else null end; if allowed_role is null then raise exception 'Only family members and caregivers can join by invite'; end if; select * into target_space from public.lumora_spaces where invite_code=trim(space_invite_code); if not found then raise exception 'Invalid invite code'; end if; insert into public.space_members(space_id,user_id,role) values(target_space.id,auth.uid(),allowed_role) on conflict(space_id,user_id) do update set role=excluded.role returning * into new_member; return new_member; end; $$;
 revoke execute on function public.join_lumora_space(text,text) from public,anon; grant execute on function public.join_lumora_space(text,text) to authenticated;
+
+
+-- Private memory photo storage. The bucket stays private; access is enforced on storage.objects.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('memory-photos', 'memory-photos', false, 6291456, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update
+set public = false,
+    file_size_limit = 6291456,
+    allowed_mime_types = array['image/jpeg','image/png','image/webp'];
+
+drop policy if exists memory_photos_select on storage.objects;
+create policy memory_photos_select
+on storage.objects
+for select to authenticated
+using (
+  bucket_id = 'memory-photos'
+  and exists (
+    select 1
+    from public.memories m
+    where m.id::text = storage.filename(name)
+      and (
+        m.creator_id = (select auth.uid())
+        or (
+          m.visibility = 'shared'
+          and m.space_id in (select private.user_space_ids())
+        )
+      )
+  )
+);
+
+drop policy if exists memory_photos_insert on storage.objects;
+create policy memory_photos_insert
+on storage.objects
+for insert to authenticated
+with check (
+  bucket_id = 'memory-photos'
+  and (storage.foldername(name))[1] in (select private.user_space_ids()::text)
+  and (storage.foldername(name))[2] = (select auth.uid()::text)
+  and private.user_space_role(((storage.foldername(name))[1])::uuid) in ('patient','family_member')
+);
+
+drop policy if exists memory_photos_update on storage.objects;
+create policy memory_photos_update
+on storage.objects
+for update to authenticated
+using (bucket_id = 'memory-photos' and owner_id = (select auth.uid()::text))
+with check (bucket_id = 'memory-photos' and owner_id = (select auth.uid()::text));
+
+drop policy if exists memory_photos_delete on storage.objects;
+create policy memory_photos_delete
+on storage.objects
+for delete to authenticated
+using (bucket_id = 'memory-photos' and owner_id = (select auth.uid()::text));
