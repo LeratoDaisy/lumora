@@ -59,3 +59,12 @@ test('memory deletion removes its stored photo before deleting the database row'
   assert.match(source, /from\('memories'\)/);
   assert.match(source, /\.delete\(\)/);
 });
+
+
+test('onboarding restores legacy local profile fields when the server row is incomplete', () => {
+  const source = read('src/contexts/onboarding-context.tsx');
+  assert.match(source, /const local = profileRef\.current/);
+  assert.match(source, /const firstName = data\.first_name \?\? local\.firstName/);
+  assert.match(source, /role === 'Patient' && local\.spaceName\.trim\(\)/);
+  assert.match(source, /create_lumora_space/);
+});
