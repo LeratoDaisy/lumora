@@ -16,6 +16,7 @@ export function formatMemoryDate(value: string) {
 export function MemoryCard({
   memory,
   typeLabel,
+  onDelete,
 }: {
   memory: Memory;
   typeLabel?: string;
@@ -48,7 +49,14 @@ export function MemoryCard({
           {memory.caption ? (
             <Text style={styles.caption} numberOfLines={3}>{memory.caption}</Text>
           ) : null}
-          <Text style={styles.date}>{formatMemoryDate(memory.date)}</Text>
+          <View style={styles.footer}>
+            <Text style={styles.date}>{formatMemoryDate(memory.date)}</Text>
+            {onDelete ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Delete memory: ${memory.title}`} onPress={onDelete} hitSlop={8}>
+                <Text style={styles.deleteText}>Delete</Text>
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       </Card>
     </Pressable>
@@ -104,10 +112,22 @@ const baseStyles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
   },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   date: {
     color: '#6E6670',
     fontFamily: Fonts.sans,
     fontSize: 13,
+  },
+  deleteText: {
+    color: '#B64B58',
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    fontWeight: '700',
   },
   pressed: {
     opacity: 0.8,
