@@ -32,7 +32,8 @@ test('onboarding restores the server profile before session routing', () => {
   const onboarding = read('src/contexts/onboarding-context.tsx');
   const index = read('src/app/index.tsx');
   assert.match(onboarding, /from\('profiles'\)/);
-  assert.match(onboarding, /from\('lumora_spaces'\)/);
+  assert.match(onboarding, /from\('space_members'\)/);
+  assert.match(onboarding, /lumora_spaces\(name\)/);
   assert.match(index, /refreshProfile\(\)/);
 });
 
@@ -67,4 +68,14 @@ test('onboarding restores legacy local profile fields when the server row is inc
   assert.match(source, /const firstName = data\.first_name \?\? local\.firstName/);
   assert.match(source, /role === 'Patient' && local\.spaceName\.trim\(\)/);
   assert.match(source, /create_lumora_space/);
+});
+
+
+test('session restore reads the signed-in user membership and does not route from stale local completion state', () => {
+  const onboarding = read('src/contexts/onboarding-context.tsx');
+  const index = read('src/app/index.tsx');
+  assert.match(onboarding, /eq\('user_id', session\.user\.id\)/);
+  assert.match(onboarding, /space_members/);
+  assert.match(index, /routingForSession/);
+  assert.doesNotMatch(index, /profile\.completed \? '\/home' : '\/personal-details'/);
 });
