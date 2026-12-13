@@ -1,4 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createContext,
   useCallback,
@@ -10,7 +9,8 @@ import {
   type PropsWithChildren,
 } from 'react';
 
-import { useOnboarding } from '@/contexts/onboarding-context';
+import { useAuth } from '@/contexts/auth-context';
+import { getCurrentSpaceId, getCurrentUserId, requireSupabase } from '@/lib/supabase';
 
 export type MemoryVisibility = 'private' | 'shared';
 
@@ -39,126 +39,126 @@ type MemoryContextValue = {
   deleteMemory: (id: string) => Promise<void>;
 };
 
-const STORAGE_KEY = 'lumora.memories.v1';
-
 const MemoryContext = createContext<MemoryContextValue | null>(null);
 
-function isMemory(value: unknown): value is Memory {
-  if (!value || typeof value !== 'object') return false;
-  const memory = value as Record<string, unknown>;
-  return (
-    typeof memory.id === 'string' &&
-    typeof memory.creatorId === 'string' &&
-    typeof memory.title === 'string' &&
-    typeof memory.caption === 'string' &&
-    (typeof memory.imageUri === 'string' || memory.imageUri === null) &&
-    typeof memory.occasion === 'string' &&
-    typeof memory.date === 'string' &&
-    typeof memory.location === 'string' &&
-    (memory.visibility === 'private' || memory.visibility === 'shared') &&
-    typeof memory.createdAt === 'string' &&
-    typeof memory.updatedAt === 'string'
-  );
+function mapMemory(row: any): Memory {
+  return {
+    id: row.id,
+    creatorId: row.creator_id,
+    title: row.title,
+    caption: row.caption ?? '',
+    imageUri: row.image_url ?? null,
+    occasion: row.occasion ?? '',
+    date: row.memory_date ?? '',
+    location: row.location ?? '',
+    visibility: row.visibility,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 export function MemoryProvider({ children }: PropsWithChildren) {
-  const { profile } = useOnboarding();
+  const { session, isLoading: authLoading } = useAuth();
   const [memories, setMemories] = useState<Memory[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const memoriesRef = useRef<Memory[]>([]);
-  const operationQueue = useRef<Promise<void>>(Promise.resolve());
+
+  const loadMemories = useCallback(async () => {
+    if (!session) {
+      memoriesRef.current = [];
+      setMemories([]);
+      setIsLoaded(true);
+      return;
+    }
+    try {
+      setIsLoaded(false);
+      const client = requireSupabase();
+      const { data, error } = await client
+        .from('memories')
+        .select('*')
+        .order('memory_date', { ascending: false })
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      const mapped = (data ?? []).map(mapMemory);
+      memoriesRef.current = mapped;
+      setMemories(mapped);
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'We could not load your memories.');
+    } finally {
+      setIsLoaded(true);
+    }
+  }, [session]);
 
   useEffect(() => {
-    let active = true;
+    if (!authLoading) void loadMemories();
+  }, [authLoading, loadMemories]);
 
-    async function loadMemories() {
-      try {
-        const stored = await AsyncStorage.getItem(STORAGE_KEY);
-        if (stored) {
-          const parsed: unknown = JSON.parse(stored);
-          if (!Array.isArray(parsed) || !parsed.every(isMemory)) {
-            throw new Error('Saved memories are not in a recognized format.');
-          }
-          if (active) {
-            memoriesRef.current = parsed;
-            setMemories(parsed);
-          }
-        }
-      } catch (error) {
-        if (active) {
-          setLoadError(
-            error instanceof Error
-              ? `We couldn't restore your saved memories. ${error.message}`
-              : "We couldn't restore your saved memories.",
-          );
-        }
-      } finally {
-        if (active) setIsLoaded(true);
-      }
-    }
+  const createMemory = useCallback(async (input: MemoryInput) => {
+    if (!isLoaded) throw new Error('Please wait for your memories to load, then try again.');
+    const userId = await getCurrentUserId();
+    const spaceId = await getCurrentSpaceId();
+    if (!spaceId) throw new Error('You need to belong to a Lumora Space before creating memories.');
+    const { data, error } = await requireSupabase()
+      .from('memories')
+      .insert({
+        space_id: spaceId,
+        creator_id: userId,
+        title: input.title,
+        caption: input.caption,
+        image_url: input.imageUri,
+        occasion: input.occasion,
+        memory_date: input.date || null,
+        location: input.location,
+        visibility: input.visibility,
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    const memory = mapMemory(data);
+    const next = [memory, ...memoriesRef.current];
+    memoriesRef.current = next;
+    setMemories(next);
+    return memory;
+  }, [isLoaded]);
 
-    void loadMemories();
-    return () => {
-      active = false;
-    };
+  const updateMemory = useCallback(async (id: string, input: MemoryInput) => {
+    const userId = await getCurrentUserId();
+    const { data, error } = await requireSupabase()
+      .from('memories')
+      .update({
+        title: input.title,
+        caption: input.caption,
+        image_url: input.imageUri,
+        occasion: input.occasion,
+        memory_date: input.date || null,
+        location: input.location,
+        visibility: input.visibility,
+      })
+      .eq('id', id)
+      .eq('creator_id', userId)
+      .select('*')
+      .single();
+    if (error || !data) throw new Error(error?.message ?? "You can't edit this memory.");
+    const updated = mapMemory(data);
+    const next = memoriesRef.current.map((memory) => (memory.id === id ? updated : memory));
+    memoriesRef.current = next;
+    setMemories(next);
   }, []);
 
-  const persist = useCallback((nextMemories: Memory[]) => {
-    const operation = operationQueue.current.then(async () => {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextMemories));
-      memoriesRef.current = nextMemories;
-      setMemories(nextMemories);
-      setLoadError(null);
-    });
-    operationQueue.current = operation.then(
-      () => undefined,
-      () => undefined,
-    );
-    return operation;
+  const deleteMemory = useCallback(async (id: string) => {
+    const userId = await getCurrentUserId();
+    const { error } = await requireSupabase()
+      .from('memories')
+      .delete()
+      .eq('id', id)
+      .eq('creator_id', userId);
+    if (error) throw error;
+    const next = memoriesRef.current.filter((memory) => memory.id !== id);
+    memoriesRef.current = next;
+    setMemories(next);
   }, []);
-
-  const createMemory = useCallback(
-    async (input: MemoryInput) => {
-      if (!isLoaded) throw new Error('Please wait for your saved memories to load, then try again.');
-      const timestamp = new Date().toISOString();
-      const memory: Memory = {
-        ...input,
-        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-        creatorId: profile.userId,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      };
-      await persist([memory, ...memoriesRef.current]);
-      return memory;
-    },
-    [isLoaded, persist, profile.userId],
-  );
-
-  const updateMemory = useCallback(
-    async (id: string, input: MemoryInput) => {
-      if (!isLoaded) throw new Error('Please wait for your saved memories to load, then try again.');
-      const existing = memoriesRef.current.find((memory) => memory.id === id);
-      if (!existing || existing.creatorId !== profile.userId) {
-        throw new Error("You can't edit this memory.");
-      }
-      const updated: Memory = { ...existing, ...input, updatedAt: new Date().toISOString() };
-      await persist(memoriesRef.current.map((memory) => (memory.id === id ? updated : memory)));
-    },
-    [isLoaded, persist, profile.userId],
-  );
-
-  const deleteMemory = useCallback(
-    async (id: string) => {
-      if (!isLoaded) throw new Error('Please wait for your saved memories to load, then try again.');
-      const existing = memoriesRef.current.find((memory) => memory.id === id);
-      if (!existing || existing.creatorId !== profile.userId) {
-        throw new Error("You can't delete this memory.");
-      }
-      await persist(memoriesRef.current.filter((memory) => memory.id !== id));
-    },
-    [isLoaded, persist, profile.userId],
-  );
 
   const value = useMemo(
     () => ({ memories, isLoaded, loadError, createMemory, updateMemory, deleteMemory }),

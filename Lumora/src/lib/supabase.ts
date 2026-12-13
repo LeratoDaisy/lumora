@@ -35,3 +35,29 @@ export const supabase =
         },
       })
     : null;
+
+export function requireSupabase() {
+  if (!supabase) throw new Error(supabaseConfigurationError);
+  return supabase;
+}
+
+export async function getCurrentUserId() {
+  const client = requireSupabase();
+  const { data, error } = await client.auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error('Please sign in to continue.');
+  return data.user.id;
+}
+
+export async function getCurrentSpaceId() {
+  const client = requireSupabase();
+  const userId = await getCurrentUserId();
+  const { data, error } = await client
+    .from('space_members')
+    .select('space_id')
+    .eq('user_id', userId)
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.space_id ?? null;
+}
