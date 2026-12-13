@@ -12,7 +12,7 @@ import { useOnboarding } from '@/contexts/onboarding-context';
 export default function LoginScreen() {
   const styles = useThemedStyles(baseStyles);
   const { signIn, isLoading: authLoading, error: authError } = useAuth();
-  const { profile, saveProfile, isLoaded: profileLoaded } = useOnboarding();
+  const { profile, saveProfile, refreshProfile, isLoaded: profileLoaded } = useOnboarding();
   const { email: routeEmail } = useLocalSearchParams<{ email?: string }>();
   const [email, setEmail] = useState(Array.isArray(routeEmail) ? routeEmail[0] : routeEmail ?? '');
   const [password, setPassword] = useState('');
@@ -40,10 +40,12 @@ export default function LoginScreen() {
     submissionInProgress.current = true;
     setSubmitting(true);
     try {
-      const { user } = await signIn(trimmedEmail, password);
-      const hasCompletedLocalProfile = profile.completed;
-      await saveProfile({ userId: user.id });
-      router.replace(hasCompletedLocalProfile ? '/home' : '/personal-details');
+      await signIn(trimmedEmail, password);
+      const restoredProfile = await refreshProfile();
+      if (restoredProfile.userId !== profile.userId) {
+        await saveProfile({ userId: restoredProfile.userId });
+      }
+      router.replace(restoredProfile.completed ? '/home' : '/personal-details');
     } catch (signInError) {
       setError(
         signInError instanceof Error

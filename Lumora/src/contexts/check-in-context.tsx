@@ -1,16 +1,15 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type PropsWithChildren,
 } from 'react';
 
-import { useOnboarding } from '@/contexts/onboarding-context';
+import { useAuth } from '@/contexts/auth-context';
+import { getCurrentSpaceId, getCurrentUserId, requireSupabase } from '@/lib/supabase';
 
 export type CheckInFeeling =
   | 'okay'
@@ -41,31 +40,20 @@ type CheckInContextValue = {
   saveTodayCheckIn: (input: CheckInInput) => Promise<CheckIn>;
 };
 
-const STORAGE_KEY = 'lumora.check-ins.v1';
-const FEELINGS: CheckInFeeling[] = [
-  'okay',
-  'good_day',
-  'struggling',
-  'need_rest',
-  'prefer_not_to_say',
-];
-
+const FEELINGS: CheckInFeeling[] = ['okay', 'good_day', 'struggling', 'need_rest', 'prefer_not_to_say'];
 const CheckInContext = createContext<CheckInContextValue | null>(null);
 
-function isCheckIn(value: unknown): value is CheckIn {
-  if (!value || typeof value !== 'object') return false;
-  const checkIn = value as Record<string, unknown>;
-  return (
-    typeof checkIn.id === 'string' &&
-    typeof checkIn.creatorId === 'string' &&
-    typeof checkIn.feeling === 'string' &&
-    FEELINGS.includes(checkIn.feeling as CheckInFeeling) &&
-    typeof checkIn.note === 'string' &&
-    (checkIn.visibility === 'private' || checkIn.visibility === 'shared') &&
-    typeof checkIn.date === 'string' &&
-    typeof checkIn.createdAt === 'string' &&
-    typeof checkIn.updatedAt === 'string'
-  );
+function mapCheckIn(row: any): CheckIn {
+  return {
+    id: row.id,
+    creatorId: row.creator_id,
+    feeling: row.status,
+    note: row.note ?? '',
+    visibility: row.visibility,
+    date: row.check_in_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 export function getLocalDateString(date = new Date()) {
@@ -76,85 +64,75 @@ export function getLocalDateString(date = new Date()) {
 }
 
 export function CheckInProvider({ children }: PropsWithChildren) {
-  const { profile } = useOnboarding();
+  const { session, isLoading: authLoading } = useAuth();
   const [checkIns, setCheckIns] = useState<CheckIn[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const checkInsRef = useRef<CheckIn[]>([]);
-  const operationQueue = useRef<Promise<void>>(Promise.resolve());
+
+  const loadCheckIns = useCallback(async () => {
+    if (!session) {
+      setCheckIns([]);
+      setIsLoaded(true);
+      return;
+    }
+    try {
+      setIsLoaded(false);
+      const { data, error } = await requireSupabase()
+        .from('check_ins')
+        .select('*')
+        .order('check_in_date', { ascending: false })
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      setCheckIns((data ?? []).map(mapCheckIn));
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'We could not load your check-ins.');
+    } finally {
+      setIsLoaded(true);
+    }
+  }, [session]);
 
   useEffect(() => {
-    let active = true;
+    if (!authLoading) void loadCheckIns();
+  }, [authLoading, loadCheckIns]);
 
-    async function loadCheckIns() {
-      try {
-        const stored = await AsyncStorage.getItem(STORAGE_KEY);
-        if (stored) {
-          const parsed: unknown = JSON.parse(stored);
-          if (!Array.isArray(parsed) || !parsed.every(isCheckIn)) {
-            throw new Error('Saved check-ins are not in a recognized format.');
-          }
-          if (active) {
-            checkInsRef.current = parsed;
-            setCheckIns(parsed);
-          }
-        }
-      } catch (error) {
-        if (active) {
-          setLoadError(
-            error instanceof Error
-              ? `We couldn't restore your saved check-ins. ${error.message}`
-              : "We couldn't restore your saved check-ins.",
-          );
-        }
-      } finally {
-        if (active) setIsLoaded(true);
-      }
-    }
+  const saveTodayCheckIn = useCallback(async (input: CheckInInput) => {
+    if (!isLoaded) throw new Error('Please wait for your check-ins to load, then try again.');
+    const userId = await getCurrentUserId();
+    const spaceId = await getCurrentSpaceId();
+    if (!spaceId) throw new Error('You need to belong to a Lumora Space before checking in.');
+    if (!FEELINGS.includes(input.feeling)) throw new Error('Choose a valid check-in feeling.');
+    const date = getLocalDateString();
 
-    void loadCheckIns();
-    return () => {
-      active = false;
+    const { data: existing, error: existingError } = await requireSupabase()
+      .from('check_ins')
+      .select('*')
+      .eq('creator_id', userId)
+      .eq('check_in_date', date)
+      .maybeSingle();
+    if (existingError) throw existingError;
+
+    const payload = {
+      space_id: spaceId,
+      creator_id: userId,
+      status: input.feeling,
+      note: input.note.trim(),
+      visibility: input.visibility,
+      check_in_date: date,
     };
-  }, []);
+    const query = existing
+      ? requireSupabase().from('check_ins').update(payload).eq('id', existing.id)
+      : requireSupabase().from('check_ins').insert(payload);
+    const { data, error } = await query.select('*').single();
+    if (error) throw error;
 
-  const saveTodayCheckIn = useCallback(
-    async (input: CheckInInput) => {
-      if (!isLoaded) throw new Error('Please wait for your saved check-ins to load, then try again.');
-      const date = getLocalDateString();
-      const existing = checkInsRef.current.find(
-        (checkIn) => checkIn.creatorId === profile.userId && checkIn.date === date,
-      );
-      const timestamp = new Date().toISOString();
-      const checkIn: CheckIn = existing
-        ? { ...existing, ...input, updatedAt: timestamp }
-        : {
-            ...input,
-            id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-            creatorId: profile.userId,
-            date,
-            createdAt: timestamp,
-            updatedAt: timestamp,
-          };
-      const nextCheckIns = existing
-        ? checkInsRef.current.map((item) => (item.id === existing.id ? checkIn : item))
-        : [checkIn, ...checkInsRef.current];
-
-      const operation = operationQueue.current.then(async () => {
-        await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextCheckIns));
-        checkInsRef.current = nextCheckIns;
-        setCheckIns(nextCheckIns);
-        setLoadError(null);
-      });
-      operationQueue.current = operation.then(
-        () => undefined,
-        () => undefined,
-      );
-      await operation;
-      return checkIn;
-    },
-    [isLoaded, profile.userId],
-  );
+    const saved = mapCheckIn(data);
+    setCheckIns((current) => {
+      const next = current.filter((item) => item.id !== saved.id);
+      return [saved, ...next];
+    });
+    return saved;
+  }, [isLoaded]);
 
   const value = useMemo(
     () => ({ checkIns, isLoaded, loadError, saveTodayCheckIn }),

@@ -133,6 +133,8 @@ function MemoryForm({
   const [titleValue, setTitleValue] = useState(existing?.title ?? '');
   const [caption, setCaption] = useState(existing?.caption ?? '');
   const [imageUri, setImageUri] = useState<string | null>(existing?.imageUri ?? null);
+  const [imageUploadUri, setImageUploadUri] = useState<string | null>(null);
+  const [imageMimeType, setImageMimeType] = useState<string | null>(null);
   const [occasion, setOccasion] = useState(existing?.occasion ?? '');
   const [date, setDate] = useState(existing?.date ?? todayAsInputDate());
   const [location, setLocation] = useState(existing?.location ?? '');
@@ -158,8 +160,13 @@ function MemoryForm({
         allowsEditing: true,
         aspect: [4, 3],
         quality: 0.85,
+        base64: false,
       });
-      if (!result.canceled && result.assets[0]) setImageUri(result.assets[0].uri);
+      if (!result.canceled && result.assets[0]) {
+        setImageUri(result.assets[0].uri);
+        setImageUploadUri(result.assets[0].uri);
+        setImageMimeType(result.assets[0].mimeType ?? 'image/jpeg');
+      }
     } catch (pickerError) {
       setPhotoError(
         pickerError instanceof Error
@@ -189,6 +196,8 @@ function MemoryForm({
       title: trimmedTitle,
       caption: caption.trim(),
       imageUri,
+      imageUploadUri,
+      imageMimeType,
       occasion,
       date,
       location: location.trim(),
@@ -300,7 +309,7 @@ function MemoryForm({
             />
           </View>
           <Text style={styles.helper}>
-            Sharing is applied in local app state, not database-level security.
+            Private photos stay private; shared photos are protected by Lumora's Supabase database and Storage security rules.
           </Text>
         </View>
       </View>

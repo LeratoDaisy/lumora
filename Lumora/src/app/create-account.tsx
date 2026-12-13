@@ -125,7 +125,7 @@ export default function CreateAccountScreen() {
         />
         <Card style={styles.notice}>
           <Text style={styles.noticeCopy}>
-            Your account credentials are sent to Supabase Auth. Lumora profile and space details remain on this device for now.
+            Your account credentials are handled by Supabase Auth, while your Lumora profile and Space data are securely persisted in Supabase.
           </Text>
         </Card>
         <StepContinue

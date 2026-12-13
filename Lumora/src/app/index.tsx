@@ -1,5 +1,5 @@
 import { Link, router } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ActionButton, Brand, Card, Page } from '@/components/lumora-ui';
@@ -12,14 +12,18 @@ const tagline = 'Through every moment, keep the light.';
 
 export default function WelcomeScreen() {
   const styles = useThemedStyles(baseStyles);
-  const { profile, isLoaded: profileLoaded, loadError } = useOnboarding();
+  const { isLoaded: profileLoaded, loadError, refreshProfile } = useOnboarding();
   const { session, isLoading: authLoading, error: authError } = useAuth();
 
   useEffect(() => {
-    if (!authLoading && profileLoaded && session) {
-      router.replace(profile.completed ? '/home' : '/personal-details');
-    }
-  }, [authLoading, profileLoaded, profile.completed, session]);
+    if (authLoading || !profileLoaded || !session) return;
+
+    // A persisted authenticated session means this is an existing signed-in
+    // user reopening the app. Never send that user back into onboarding from
+    // the root route. Login/signup flows explicitly handle onboarding for
+    // newly created accounts.
+    router.replace('/home');
+  }, [authLoading, profileLoaded, session]);
 
   return (
     <Page>
@@ -52,7 +56,7 @@ export default function WelcomeScreen() {
         {authError ? <Text style={styles.signInMessage}>{authError}</Text> : null}
         {loadError ? <Text style={styles.signInMessage}>{loadError}</Text> : null}
         <Text style={styles.localNote}>
-          Account sign-in uses Supabase Auth. Lumora profile and space details are stored on this device for now.
+          Account, profile, and Lumora Space data are persisted through Supabase.
         </Text>
       </Card>
     </Page>

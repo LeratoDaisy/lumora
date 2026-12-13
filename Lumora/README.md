@@ -31,7 +31,7 @@ Lumora is **not a medical, hospital, or social-media application**. It focuses o
 - Profile and privacy settings
 - Theme preferences
 - Sign out
-- Persistent backend data using Supabase
+- Persistent backend data using Supabase PostgreSQL + Row Level Security
 
 ## Technology Stack
 
@@ -147,15 +147,23 @@ Lumora uses Supabase for persistent application data.
 
 The main tables include:
 
-- `profiles`
-- `lumora_spaces`
-- `space_members`
-- `memories`
-- `check_ins`
-- `comments`
-- `reactions`
+- profiles
+- lumora_spaces
+- space_members
+- memories
+- check_ins
+- comments
+- reactions
 
 User authentication is handled through Supabase Auth.
+
+### Persistence and privacy
+
+Memories, check-ins, comments, and reactions are persisted in Supabase rather than only on the device. RLS limits private records to their owners, exposes shared records only to members of the same Lumora Space, prevents caregivers from creating memories/check-ins, and limits comments/reactions to shared content.
+
+The schema and policies are documented in `supabase/migrations/20261214_lumora_persistence.sql`. The live project also contains the hardening migrations that add uniqueness constraints and restrict Space RPC execution to authenticated users.
+
+Memory photos are stored in a private Supabase Storage bucket with Storage RLS. The app stores the Storage object path with each memory and generates time-limited signed URLs for authorized viewers, so shared memories can display their photos across devices without making the bucket public.
 
 ## Test Login
 
@@ -180,6 +188,14 @@ TypeScript can be checked with:
 ```bash
 npx tsc --noEmit
 ```
+
+Persistence contract tests can be run with:
+
+```bash
+npm test
+```
+
+The tests verify that the core persistence contexts use Supabase, authenticated session helpers are present, restored sessions refresh their server profile before routing, and memory photos use private Storage with signed URLs and deletion cleanup.
 
 The project also uses Expo's development tooling for validation.
 
