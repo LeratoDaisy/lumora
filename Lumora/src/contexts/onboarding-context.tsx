@@ -84,6 +84,34 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const refreshProfile = useCallback(async () => {
+    if (!session?.user.id) return profile;
+    const client = requireSupabase();
+    const { data, error } = await client.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+    if (error) throw error;
+    if (!data) return { ...profile, userId: session.user.id };
+
+    let spaceName = '';
+    const spaceId = await getCurrentSpaceId();
+    if (spaceId) {
+      const { data: space, error: spaceError } = await client.from('lumora_spaces').select('name').eq('id', spaceId).maybeSingle();
+      if (spaceError) throw spaceError;
+      spaceName = space?.name ?? '';
+    }
+    const next: OnboardingProfile = {
+      userId: session.user.id,
+      firstName: data.first_name ?? '',
+      preferredName: data.preferred_name ?? '',
+      role: ROLE_FROM_DB[data.role] ?? null,
+      illnessCategory: (data.illness_category as IllnessCategory) || 'Prefer not to say',
+      spaceName,
+      completed: Boolean(data.role && data.first_name && spaceName),
+    };
+    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    setProfile(next);
+    return next;
+  }, [profile, session]);
+
   useEffect(() => {
     let active = true;
     async function loadLocalProfile() {
@@ -118,34 +146,6 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
     void loadServerProfile();
     return () => { active = false; };
   }, [authLoading, isLoaded, session, refreshProfile]);
-
-  const refreshProfile = useCallback(async () => {
-    if (!session?.user.id) return profile;
-    const client = requireSupabase();
-    const { data, error } = await client.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
-    if (error) throw error;
-    if (!data) return { ...profile, userId: session.user.id };
-
-    let spaceName = '';
-    const spaceId = await getCurrentSpaceId();
-    if (spaceId) {
-      const { data: space, error: spaceError } = await client.from('lumora_spaces').select('name').eq('id', spaceId).maybeSingle();
-      if (spaceError) throw spaceError;
-      spaceName = space?.name ?? '';
-    }
-    const next: OnboardingProfile = {
-      userId: session.user.id,
-      firstName: data.first_name ?? '',
-      preferredName: data.preferred_name ?? '',
-      role: ROLE_FROM_DB[data.role] ?? null,
-      illnessCategory: (data.illness_category as IllnessCategory) || 'Prefer not to say',
-      spaceName,
-      completed: Boolean(data.role && data.first_name && spaceName),
-    };
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    setProfile(next);
-    return next;
-  }, [profile, session]);
 
   const saveProfile = useCallback(async (patch: Partial<OnboardingProfile>) => {
     if (!isLoaded) throw new Error('Please wait for your saved details to load, then try again.');
