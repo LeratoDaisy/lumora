@@ -15,45 +15,15 @@ export default function WelcomeScreen() {
   const { isLoaded: profileLoaded, loadError, refreshProfile } = useOnboarding();
   const { session, isLoading: authLoading, error: authError } = useAuth();
 
-  const routingForSession = useRef<string | null>(null);
-
   useEffect(() => {
     if (authLoading || !profileLoaded || !session) return;
-    if (routingForSession.current === session.user.id) return;
 
-    routingForSession.current = session.user.id;
-    let cancelled = false;
-
-    async function restoreAndRoute() {
-      try {
-        // The server is the source of truth after a restart. Do not use the
-        // transient React/local-cache "completed" flag as a routing fallback.
-        let nextProfile = await refreshProfile();
-
-        // A native app can briefly wake before Supabase finishes refreshing
-        // its access token. Give the persisted session a couple of chances
-        // before considering onboarding incomplete.
-        for (let attempt = 0; attempt < 2 && !nextProfile.completed; attempt += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 300));
-          nextProfile = await refreshProfile();
-        }
-
-        if (!cancelled) {
-          router.replace(nextProfile.completed ? '/home' : '/personal-details');
-        }
-      } catch (error) {
-        if (!cancelled) {
-          routingForSession.current = null;
-          console.error('Lumora session restore failed:', error);
-        }
-      }
-    }
-
-    void restoreAndRoute();
-    return () => {
-      cancelled = true;
-    };
-  }, [authLoading, profileLoaded, refreshProfile, session]);
+    // A persisted authenticated session means this is an existing signed-in
+    // user reopening the app. Never send that user back into onboarding from
+    // the root route. Login/signup flows explicitly handle onboarding for
+    // newly created accounts.
+    router.replace('/home');
+  }, [authLoading, profileLoaded, session]);
 
   return (
     <Page>
