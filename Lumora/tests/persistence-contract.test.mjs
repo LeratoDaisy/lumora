@@ -76,3 +76,13 @@ test('authenticated root routing never falls back into onboarding', () => {
   assert.match(index, /router\.replace\('\/home'\)/);
   assert.doesNotMatch(index, /router\.replace\('\/personal-details'\)/);
 });
+
+
+test('native navigation guards completed sessions restored on onboarding screens', () => {
+  const layout = read('src/app/_layout.tsx');
+  assert.match(layout, /useSegments/);
+  assert.match(layout, /refreshProfile\(\)/);
+  assert.match(layout, /profile\.completed/);
+  assert.match(layout, /personal-details/);
+  assert.match(layout, /router\.replace\('\/home'\)/);
+});
