@@ -12,7 +12,7 @@ import {
 import { Platform } from 'react-native';
 
 import { useAuth } from '@/contexts/auth-context';
-import { getCurrentSpaceId, requireSupabase } from '@/lib/supabase';
+import { requireSupabase } from '@/lib/supabase';
 
 export type UserRole = 'Patient' | 'Family Member' | 'Caregiver';
 export type IllnessCategory = 'Cancer' | 'Chronic illness' | 'Other' | 'Prefer not to say';
@@ -136,25 +136,30 @@ export function OnboardingProvider({ children }: PropsWithChildren) {
       (data.illness_category as IllnessCategory) || local.illnessCategory;
 
     let spaceName = '';
-    let spaceId = await getCurrentSpaceId();
-    if (spaceId) {
-      const { data: space, error: spaceError } = await client
-        .from('lumora_spaces')
-        .select('name')
-        .eq('id', spaceId)
-        .maybeSingle();
-      if (spaceError) throw spaceError;
-      spaceName = space?.name ?? '';
-    } else if (role === 'Patient' && local.spaceName.trim()) {
-      // Older completed patient accounts may have a local Space name but no
-      // membership row yet. Recreate the server Space once, then use it for
-      // all future restores.
+    // Read the signed-in user's own membership directly. This is deliberately
+    // independent of cached onboarding state so a native app restart cannot
+    // downgrade a completed account back to Step 3.
+    const { data: membership, error: membershipError } = await client
+      .from('space_members')
+      .select('space_id, lumora_spaces(name)')
+      .eq('user_id', session.user.id)
+      .limit(1)
+      .maybeSingle();
+    if (membershipError) throw membershipError;
+
+    const spaceId = membership?.space_id ?? null;
+    const joinedSpace = Array.isArray(membership?.lumora_spaces)
+      ? membership.lumora_spaces[0]
+      : membership?.lumora_spaces;
+    spaceName = joinedSpace?.name ?? '';
+
+    if (!spaceId && role === 'Patient' && local.spaceName.trim()) {
+      // One-time repair for accounts created before server persistence.
       const { data: createdSpace, error: createSpaceError } = await client.rpc(
         'create_lumora_space',
         { space_name: local.spaceName.trim() },
       );
       if (createSpaceError) throw createSpaceError;
-      spaceId = createdSpace?.id ?? null;
       spaceName = createdSpace?.name ?? local.spaceName.trim();
     }
 
